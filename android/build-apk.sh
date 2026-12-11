@@ -5,8 +5,7 @@ BT=${BT:-$HOME/workspace/android-tools/sdk/build-tools/34.0.0}
 AJ=${AJ:-$HOME/workspace/android-tools/sdk/platforms/android-34/android.jar}
 cd "$(dirname "$0")"
 mkdir -p build/classes build/dex
-cp ../index.html assets/index.html
-mkdir -p assets/tex && cp ../assets/tex/* assets/tex/
+python3 make-apk-index.py
 $BT/aapt2 compile --dir res -o build/res.zip
 $BT/aapt2 link -o build/unsigned.apk -I $AJ --manifest AndroidManifest.xml -A assets build/res.zip
 javac -cp $AJ -d build/classes src/com/blue/solarweather/MainActivity.java
