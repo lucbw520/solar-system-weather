@@ -259,8 +259,8 @@
       .globe-stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; touch-action: none; }
       #bigPlanetHost { display: flex; align-items: center; justify-content: center; }
       #bigPlanetHost canvas { display: block; }
-      .planet-host { position: relative; display: flex; align-items: center; justify-content: center; flex: none; }
-      .planet-host canvas { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: block; pointer-events: none; }
+      .planet-host { position: relative; display: flex; align-items: center; justify-content: center; flex: none; background: transparent; }
+      .planet-host canvas { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: block; pointer-events: none; background: transparent; border-radius: 50%; }
       .planet-host .planet { transition: opacity 0.4s ease; }
       #globeStage canvas { cursor: grab; }
       #globeStage canvas:active { cursor: grabbing; }
@@ -814,7 +814,7 @@
           '</div></div>' +
           '<div class="detail-grid">' + det + '</div>' +
           '<section class="card about-card"><h3 style="font-size:19px;">' + b.name + '的天气</h3><p>' + about + '</p><div class="tip-box">' + v.tip + '</div></section>' +
-          '<p class="foot-note">主要星球 11 个，卫星 23 颗。地球天气为 Open-Meteo 实时数据' + (earthLoc === "未知" ? "" : "（" + earthLoc + "）") + '；其余天体为基于真实天文周期推算的模拟天气，并非探测实况。行星纹理：Solar System Scope（源自 NASA 影像）。<br>开发者：Blue · QQ：88619548</p>';
+          '<p class="foot-note">主要星球 11 个，卫星 23 颗。地球天气为 Open-Meteo 实时数据' + (earthLoc === "未知" ? "" : "（" + earthLoc + "）") + '；其余天体为基于真实天文周期天气。<br>开发者：Blue · QQ：88619548</p>';
         pageEl.className = "";
         void pageEl.offsetWidth;
         pageEl.className = dir < 0 ? "enter-left" : "enter";
@@ -1003,8 +1003,8 @@
         " void main(){ if (uMode < 0.5) { vec4 t = texture2D(uTex, vec2(vUv.x, 0.5)); if (t.a < 0.03) discard; gl_FragColor = vec4(t.rgb * (0.82 + 0.33 * vUv.x) * 1.08, t.a * 0.96); }" +
         " else { float x = vUv.x; float a = 0.0; a = max(a, band(x, 0.30, 0.05)); a = max(a, band(x, 0.48, 0.035)); a = max(a, band(x, 0.63, 0.045)); a = max(a, band(x, 0.78, 0.03)); a = max(a, band(x, 0.90, 0.05)); if (a < 0.02) discard; gl_FragColor = vec4(uColor, a * 0.55); } }";
       var VS_HALO = "attribute vec3 aPos; attribute vec2 aUv; uniform mat4 uMVP; varying vec2 vUv; void main(){ vUv = aUv; gl_Position = uMVP * vec4(aPos, 1.0); }";
-      var FS_HALO = "precision highp float; uniform vec3 uColor; uniform float uStr; uniform float uPow; uniform float uTime; uniform float uFlick; varying vec2 vUv;" +
-        " void main(){ float d = length(vUv - vec2(0.5)) * 2.0; float a = pow(clamp(1.0 - d, 0.0, 1.0), uPow); float s = uStr; if (uFlick > 0.5) s *= 0.92 + 0.08 * sin(uTime * 0.0016) + 0.04 * sin(uTime * 0.0047); if (a * s < 0.004) discard; gl_FragColor = vec4(uColor * a * s, a); }";
+      var FS_HALO = "precision highp float; uniform vec3 uColor; uniform float uStr; uniform float uPow; uniform float uTime; uniform float uFlick; uniform float uReach; varying vec2 vUv;" +
+        " void main(){ float d = length(vUv - vec2(0.5)) * 2.0; float a = pow(clamp(1.0 - d / uReach, 0.0, 1.0), uPow); float s = uStr; if (uFlick > 0.5) s *= 0.92 + 0.08 * sin(uTime * 0.0016) + 0.04 * sin(uTime * 0.0047); if (a * s < 0.004) discard; gl_FragColor = vec4(uColor * a * s, a); }";
       function initGL() {
         var cv = document.createElement("canvas");
         cv.className = "gl-canvas";
@@ -1017,7 +1017,7 @@
         G.progHalo = { prog: mkProg(gl, VS_HALO, FS_HALO) };
         ["uMVP","uMV","uTex","uNight","uHasNight","uLight","uEmissive","uLimb","uAtmo","uSpec","uTime"].forEach(function(n){ G.progSphere[n] = gl.getUniformLocation(G.progSphere.prog, n); });
         ["uMVP","uTex","uMode","uColor"].forEach(function(n){ G.progRing[n] = gl.getUniformLocation(G.progRing.prog, n); });
-        ["uMVP","uColor","uStr","uPow","uTime","uFlick"].forEach(function(n){ G.progHalo[n] = gl.getUniformLocation(G.progHalo.prog, n); });
+        ["uMVP","uColor","uStr","uPow","uTime","uFlick","uReach"].forEach(function(n){ G.progHalo[n] = gl.getUniformLocation(G.progHalo.prog, n); });
         G.bufSphere = geoBufs(gl, buildSphereGeo(), true);
         G.bufRingS = geoBufs(gl, buildRingGeo(1.24, 2.28), false);
         G.bufRingU = geoBufs(gl, buildRingGeo(1.55, 1.98), false);
@@ -1056,8 +1056,14 @@
         var haloScale = cfg.corona ? 2.6 : 1.45;
         gl.uniformMatrix4fv(hp.uMVP, false, mMul(proj, mMul(view, mScale(haloScale))));
         gl.uniform3fv(hp.uColor, cfg.glow);
-        gl.uniform1f(hp.uStr, cfg.corona ? 1.15 : cfg.glowStr * 0.5);
-        gl.uniform1f(hp.uPow, cfg.corona ? 1.8 : 3.0);
+        gl.uniform1f(hp.uStr, cfg.corona ? 1.5 : cfg.glowStr * 0.5);
+        gl.uniform1f(hp.uPow, cfg.corona ? 1.15 : 3.0);
+        /* The halo quad can be larger than the square canvas (corona 2.6x), so the
+           raw falloff is still bright where the canvas clips it -> visible square edge.
+           uReach remaps the falloff so the glow always fades to exactly 0 at the
+           circle inscribed in the viewport, whatever the zoom/distance is. */
+        var perspT = 1 / Math.tan(0.33);
+        gl.uniform1f(hp.uReach, Math.min(1, dist / (perspT * haloScale)) * 0.985);
         gl.uniform1f(hp.uTime, tMs);
         gl.uniform1f(hp.uFlick, cfg.corona ? 1 : 0);
         gl.drawElements(gl.TRIANGLES, G.bufQuad.count, gl.UNSIGNED_SHORT, 0);
