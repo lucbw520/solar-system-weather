@@ -349,11 +349,11 @@
     <div id="cityWrap" hidden>
       <div class="backdrop" id="cityBackdrop"></div>
       <div class="sheet" role="dialog" aria-label="选择城市">
-        <h2>选择城市</h2>
-        <p class="desc">定位拿不到时，手动选你所在的城市，地球页就会显示当地的实时天气；选好后会记住，下次打开直接用这个城市。</p>
+        <h2>选择地点</h2>
+        <p class="desc">输入地名搜索选址：国内可精确到区县、乡镇、街道，国外城市也能搜到。点选搜索结果，地球页就会显示当地的实时天气；选好后会记住，下次打开直接用这个地点。下方常用城市也可以直接点选。</p>
         <div class="search-box">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7" stroke="rgba(255,255,255,0.7)" stroke-width="2"/><path d="M20 20 L16.5 16.5" stroke="rgba(255,255,255,0.7)" stroke-width="2" stroke-linecap="round"/></svg>
-          <input id="citySearch" type="search" placeholder="搜索城市，如：深圳" autocomplete="off" />
+          <input id="citySearch" type="search" placeholder="搜索地名，如：乌镇、深圳、东京" autocomplete="off" />
         </div>
         <div class="sheet-list" id="cityList"></div>
         <div class="sheet-foot"><button class="auto-loc" id="autoLocBtn">改用自动定位</button><div style="margin-top:9px;">开发者：Blue · QQ：88619548</div></div>
@@ -803,7 +803,7 @@
         pageEl.innerHTML =
           '<div class="layout"><div class="col-main">' +
             '<div class="loc-row"><div>' + (b === EARTH
-              ? '<h2><button class="loc-pick" id="locPickBtn" aria-label="选择城市">' + b.name + ' · ' + locOf(b) + ' ' + PIN_SVG + '</button></h2><p class="type-line">' + b.type + ' · 点地点可手动选城市</p>'
+              ? '<h2><button class="loc-pick" id="locPickBtn" aria-label="选择城市">' + b.name + ' · ' + locOf(b) + ' ' + PIN_SVG + '</button></h2><p class="type-line">' + b.type + ' · 点地点可搜索选址，精确到乡镇</p>'
               : '<h2>' + b.name + ' · ' + locOf(b) + ' <span class="chev">›</span></h2><p class="type-line">' + b.type + '</p>') + '</div>' +
             '<div class="loc-actions"><button class="icon-btn" data-act="plus" aria-label="添加">+</button><button class="icon-btn" data-act="more" aria-label="更多">⋮</button></div></div>' +
             '<div class="hero"><div class="' + tcls + '" id="tempNow">' + tstr + '<sup>°</sup></div>' +
@@ -1461,7 +1461,7 @@
             if (!EARTH_LIVE) { earthState = "error"; if (cur.cat === "main" && cur.idx === 3) render(0); }
           });
       }
-      /* ---- three-level location fallback: GPS (5s) -> IP geolocation -> manual city ---- */
+      /* ---- location fallback: high-accuracy GPS + watchPosition refine -> IP geolocation -> manual search picker ---- */
       var MANUAL_KEY = "earthManualCityV1";
       var manualCity = null;
       try { var mcRaw = localStorage.getItem(MANUAL_KEY); if (mcRaw) { var mcObj = JSON.parse(mcRaw); if (mcObj && typeof mcObj.lat === "number" && typeof mcObj.lon === "number" && mcObj.label) manualCity = mcObj; } } catch (e) { manualCity = null; }
@@ -1476,16 +1476,55 @@
       }
       function isEarthPage(){ return cur.cat === "main" && cur.idx === 3; }
       function setEarthLoc(label){ if (label) { earthLoc = label; if (isEarthPage()) render(0); } }
+      function pushPart(arr, p){ p = (p || "").trim(); if (p && arr.indexOf(p) < 0) arr.push(p); return arr; }
+      function formatBdc(j) {
+        var country = j.countryName || "";
+        var code = (j.countryCode || "").toUpperCase();
+        var prov = cleanProv(j.principalSubdivision || "");
+        var city = (j.city || "").replace(/市$/, "");
+        var loc = (j.locality || "").replace(/市$/, "");
+        var isCn = code ? (code === "CN") : (!country || /中国/.test(country));
+        if (isCn) {
+          var a = [];
+          pushPart(a, prov); pushPart(a, city); pushPart(a, loc);
+          return a.join("");
+        }
+        var place = loc || city || prov;
+        if (country && place && place !== country) return country + " · " + place;
+        return country || place || "";
+      }
+      function formatNominatimAddr(a) {
+        var country = a.country || "";
+        var code = (a.country_code || "").toUpperCase();
+        var state = cleanProv(a.state || a.province || "");
+        var city = (a.city || a.municipality || "").replace(/市$/, "");
+        var county = (a.county || a.city_district || a.district || "").replace(/市$/, "");
+        var sub = (a.town || a.suburb || a.village || a.borough || a.neighbourhood || "").replace(/市$/, "");
+        var isCn = code ? (code === "cn") : /中国/.test(country);
+        if (isCn) {
+          var arr = [];
+          pushPart(arr, state); pushPart(arr, city); pushPart(arr, county); pushPart(arr, sub);
+          return arr.join("");
+        }
+        var place = city || sub || county || state;
+        if (country && place && place !== country) return country + " · " + place;
+        return country || place || "";
+      }
       function reverseName(lat, lon, fallback) {
         fetchJsonT("https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=" + lat + "&longitude=" + lon + "&localityLanguage=zh", 7000)
           .then(function(j){
-            var city = (j.city || j.locality || "").replace(/市$/, "");
-            var prov = cleanProv(j.principalSubdivision || "");
-            var res = "";
-            if (city && prov && prov !== city) res = prov + city; else res = city || prov;
-            if (res) setEarthLoc(res); else if (fallback) setEarthLoc(fallback);
+            var res = j ? formatBdc(j) : "";
+            if (res) { setEarthLoc(res); return; }
+            throw new Error("empty label");
           })
-          .catch(function(){ if (fallback) setEarthLoc(fallback); });
+          .catch(function(){
+            fetchJsonT("https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=" + lat + "&lon=" + lon + "&zoom=18&addressdetails=1&accept-language=zh", 8000)
+              .then(function(j){
+                var res = (j && j.address) ? formatNominatimAddr(j.address) : "";
+                if (res) setEarthLoc(res); else if (fallback) setEarthLoc(fallback);
+              })
+              .catch(function(){ if (fallback) setEarthLoc(fallback); });
+          });
       }
       function applyCoords(lat, lon, fallbackLabel) {
         myLat = lat; myLon = lon;
@@ -1493,7 +1532,14 @@
         fetchEarthWeather(lat, lon);
         reverseName(lat, lon, fallbackLabel);
       }
-      function ipFallbackLabel(provRaw, cityRaw) {
+      function ipFallbackLabel(provRaw, cityRaw, countryRaw, codeRaw) {
+        var country = countryRaw || "", code = (codeRaw || "").toUpperCase();
+        var isForeign = code ? (code !== "CN") : (country && !/中国/.test(country));
+        if (isForeign) {
+          var place = cityRaw || provRaw || "";
+          if (country && place && place !== country) return country + " · " + place;
+          return country || place || "";
+        }
         var prov = cleanProv(provRaw || ""), city = (cityRaw || "").replace(/市$/, "");
         if (city && prov && prov !== city) return prov + city;
         return city || prov || "";
@@ -1501,11 +1547,11 @@
       function ipLocate() {
         fetchJsonT("https://ipapi.co/json/", 6000).then(function(j){
           if (!j || typeof j.latitude !== "number" || typeof j.longitude !== "number") throw new Error("no coords");
-          applyCoords(j.latitude, j.longitude, ipFallbackLabel(j.region, j.city));
+          applyCoords(j.latitude, j.longitude, ipFallbackLabel(j.region, j.city, j.country_name, j.country_code));
         }).catch(function(){
           fetchJsonT("https://ipwho.is/", 6000).then(function(j){
             if (!j || j.success === false || typeof j.latitude !== "number" || typeof j.longitude !== "number") throw new Error("no coords");
-            applyCoords(j.latitude, j.longitude, ipFallbackLabel(j.region, j.city));
+            applyCoords(j.latitude, j.longitude, ipFallbackLabel(j.region, j.city, j.country, j.country_code));
           }).catch(function(){
             earthState = "unknown"; earthLoc = "未知";
             if (isEarthPage()) render(0);
@@ -1513,27 +1559,58 @@
         });
       }
       function applyManualCity(c) {
+        stopLocWatch();
         manualCity = c;
         earthLoc = c.label;
         earthState = "loading";
         if (isEarthPage()) render(0);
         applyCoords(c.lat, c.lon, c.label);
       }
+      function distM(lat1, lon1, lat2, lon2) {
+        var R = 6371000, dLa = (lat2 - lat1) * Math.PI / 180, dLo = (lon2 - lon1) * Math.PI / 180;
+        var s = Math.sin(dLa / 2) * Math.sin(dLa / 2) + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLo / 2) * Math.sin(dLo / 2);
+        return 2 * R * Math.asin(Math.sqrt(s));
+      }
+      var locWatchId = null, locWatchTimer = null;
+      function stopLocWatch() {
+        if (locWatchId !== null && navigator.geolocation) { try { navigator.geolocation.clearWatch(locWatchId); } catch (e) {} locWatchId = null; }
+        if (locWatchTimer) { clearTimeout(locWatchTimer); locWatchTimer = null; }
+      }
+      function refineWithWatch(firstPos) {
+        if (!navigator.geolocation || !navigator.geolocation.watchPosition) return;
+        stopLocWatch();
+        var bestAcc = (firstPos.coords && typeof firstPos.coords.accuracy === "number") ? firstPos.coords.accuracy : 99999;
+        if (bestAcc <= 30) return;
+        try {
+          locWatchId = navigator.geolocation.watchPosition(function(pos){
+            var a = (pos.coords && typeof pos.coords.accuracy === "number") ? pos.coords.accuracy : 99999;
+            if (a < bestAcc) {
+              var moved = (myLat !== null && myLon !== null) ? distM(myLat, myLon, pos.coords.latitude, pos.coords.longitude) : 99999;
+              bestAcc = a;
+              if (moved > 50) applyCoords(pos.coords.latitude, pos.coords.longitude, "");
+              if (a <= 30) stopLocWatch();
+            }
+          }, function(){ stopLocWatch(); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+          locWatchTimer = setTimeout(stopLocWatch, 20000);
+        } catch (e) { stopLocWatch(); }
+      }
       function tryLocate() {
+        stopLocWatch();
         if (manualCity) { applyManualCity(manualCity); return; }
         earthState = "loading";
         if (isEarthPage()) render(0);
         if (!navigator.geolocation) { ipLocate(); return; }
         var done = false;
-        var guard = setTimeout(function(){ if (!done) { done = true; ipLocate(); } }, 6500);
+        var guard = setTimeout(function(){ if (!done) { done = true; ipLocate(); } }, 16000);
         try {
           navigator.geolocation.getCurrentPosition(function(pos){
             if (done) return; done = true; clearTimeout(guard);
             applyCoords(pos.coords.latitude, pos.coords.longitude, "");
+            refineWithWatch(pos);
           }, function(){
             if (done) return; done = true; clearTimeout(guard);
             ipLocate();
-          }, { timeout: 5000, maximumAge: 600000, enableHighAccuracy: false });
+          }, { timeout: 12000, maximumAge: 0, enableHighAccuracy: true });
         } catch (e) {
           if (!done) { done = true; clearTimeout(guard); ipLocate(); }
         }
@@ -1577,29 +1654,114 @@
         cityWrap.hidden = false;
       }
       function closeCityPicker(){ cityWrap.hidden = true; }
+      function pickPlace(picked) {
+        try { localStorage.setItem(MANUAL_KEY, JSON.stringify(picked)); } catch (e) {}
+        closeCityPicker();
+        applyManualCity(picked);
+        if (!isEarthPage()) { cur = { cat: "main", idx: 3 }; render(0); }
+      }
+      function escHtml(s){ return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+      function cnJoinLabel(parts) {
+        var a = [];
+        parts.forEach(function(p, i){
+          var v = (p || "").trim();
+          if (!v) return;
+          if (i === 0) v = cleanProv(v);
+          pushPart(a, v);
+        });
+        return a.join("");
+      }
+      function omPlace(r) {
+        var isCn = (r.country_code === "CN") || /中国/.test(r.country || "");
+        var path = [], label;
+        if (!isCn && r.country) pushPart(path, r.country);
+        [r.admin1, r.admin2, r.admin3, r.admin4].forEach(function(p){ pushPart(path, p); });
+        pushPart(path, r.name);
+        if (isCn) label = cnJoinLabel([r.admin1, r.admin2, r.admin3, r.admin4, r.name]);
+        else label = (r.country ? r.country + " · " : "") + r.name;
+        return { name: r.name || label, label: label, path: path.join(" · "), lat: r.latitude, lon: r.longitude };
+      }
+      function nomPlace(item) {
+        var a = item.address || {};
+        var name = item.name || a.town || a.village || a.city || a.county || a.suburb || (item.display_name || "").split(",")[0];
+        var isCn = (a.country_code || "").toLowerCase() === "cn" || /中国/.test(a.country || "");
+        var path = [], label;
+        if (!isCn && a.country) pushPart(path, a.country);
+        [a.state, a.province, a.city, a.county, a.town, a.suburb, a.village].forEach(function(p){ pushPart(path, p); });
+        pushPart(path, name);
+        if (isCn) label = cnJoinLabel([a.state, a.province, a.city, a.county, a.town || a.suburb || a.village, name]);
+        else label = (a.country ? a.country + " · " : "") + name;
+        return { name: name || label, label: label, path: path.join(" · "), lat: parseFloat(item.lat), lon: parseFloat(item.lon) };
+      }
+      var SEARCH_RES = [];
+      var citySearchSeq = 0, citySearchTimer = null;
+      function renderSearchResults(empty) {
+        var box = document.getElementById("searchResults");
+        if (!box) return;
+        if (empty || !SEARCH_RES.length) {
+          box.innerHTML = '<div class="group-title">搜索结果</div><div class="no-result">没搜到这个地名，换个写法试试，比如只输入镇名、区县名或城市名</div>';
+          return;
+        }
+        var html = '<div class="group-title">搜索结果 <span class="cnt">国内到乡镇 · 含国外地名</span></div>';
+        SEARCH_RES.forEach(function(p, i){
+          var isCur = manualCity && manualCity.label === p.label;
+          html += '<button class="body-row' + (isCur ? " current" : "") + '" data-si="' + i + '"><span><span class="nm">' + escHtml(p.name) + '</span><span class="sb" style="display:block;">' + escHtml(p.path) + '</span></span><span class="tp" style="font-size:14px;">' + (isCur ? "已选" : "") + '</span></button>';
+        });
+        box.innerHTML = html;
+        box.querySelectorAll(".body-row").forEach(function(row){
+          row.addEventListener("click", function(){
+            var p = SEARCH_RES[parseInt(row.getAttribute("data-si"), 10)];
+            if (!p || typeof p.lat !== "number" || typeof p.lon !== "number" || isNaN(p.lat) || isNaN(p.lon)) return;
+            pickPlace({ lat: p.lat, lon: p.lon, label: p.label, name: p.name });
+          });
+        });
+      }
+      function searchPlaces(q, seq) {
+        var url = "https://geocoding-api.open-meteo.com/v1/search?name=" + encodeURIComponent(q) + "&count=10&language=zh&format=json";
+        fetchJsonT(url, 8000).then(function(j){
+          if (seq !== citySearchSeq) return;
+          var res = (j && j.results) || [];
+          if (!res.length) throw new Error("no results");
+          SEARCH_RES = res.map(omPlace);
+          renderSearchResults(false);
+        }).catch(function(){
+          if (seq !== citySearchSeq) return;
+          var nurl = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=10&addressdetails=1&accept-language=zh&q=" + encodeURIComponent(q);
+          fetchJsonT(nurl, 9000).then(function(j){
+            if (seq !== citySearchSeq) return;
+            var res = j || [];
+            if (!res.length) { renderSearchResults(true); return; }
+            SEARCH_RES = res.map(nomPlace);
+            renderSearchResults(false);
+          }).catch(function(){ if (seq === citySearchSeq) renderSearchResults(true); });
+        });
+      }
       function renderCityList(q) {
         q = (q || "").trim();
+        citySearchSeq++;
+        var seq = citySearchSeq;
+        if (citySearchTimer) { clearTimeout(citySearchTimer); citySearchTimer = null; }
         var listEl = document.getElementById("cityList");
-        var html = "", any = false;
+        var rows = "", any = false;
         CITIES.forEach(function(c, i){
           var label = c[0] === c[1] ? c[1] : c[0] + c[1];
           if (q && label.indexOf(q) < 0 && c[1].indexOf(q) < 0 && c[0].indexOf(q) < 0) return;
           any = true;
           var isCur = manualCity && manualCity.label === label;
-          html += '<button class="body-row' + (isCur ? " current" : "") + '" data-ci="' + i + '"><span><span class="nm">' + c[1] + '</span><span class="sb" style="display:block;">' + (c[0] === c[1] ? "直辖市" : c[0]) + '</span></span><span class="tp" style="font-size:14px;">' + (isCur ? "已选" : "") + '</span></button>';
+          rows += '<button class="body-row' + (isCur ? " current" : "") + '" data-ci="' + i + '"><span><span class="nm">' + c[1] + '</span><span class="sb" style="display:block;">' + (c[0] === c[1] ? "直辖市" : c[0]) + '</span></span><span class="tp" style="font-size:14px;">' + (isCur ? "已选" : "") + '</span></button>';
         });
-        listEl.innerHTML = any ? html : '<div class="no-result">没有找到这个城市，换个名字试试</div>';
-        listEl.querySelectorAll(".body-row").forEach(function(row){
+        var html = "";
+        if (any) html += '<div class="group-title">常用城市</div>' + rows;
+        if (q) html += '<div id="searchResults"><div class="group-title">搜索结果</div><div class="no-result">正在搜索全国乡镇与全球地名…</div></div>';
+        listEl.innerHTML = html || '<div class="no-result">没有找到这个城市，换个名字试试</div>';
+        listEl.querySelectorAll("[data-ci]").forEach(function(row){
           row.addEventListener("click", function(){
             var c = CITIES[parseInt(row.getAttribute("data-ci"), 10)];
             if (!c) return;
-            var picked = { prov: c[0], city: c[1], lat: c[2], lon: c[3], label: c[0] === c[1] ? c[1] : c[0] + c[1] };
-            try { localStorage.setItem(MANUAL_KEY, JSON.stringify(picked)); } catch (e) {}
-            closeCityPicker();
-            applyManualCity(picked);
-            if (!isEarthPage()) { cur = { cat: "main", idx: 3 }; render(0); }
+            pickPlace({ prov: c[0], city: c[1], lat: c[2], lon: c[3], label: c[0] === c[1] ? c[1] : c[0] + c[1] });
           });
         });
+        if (q) citySearchTimer = setTimeout(function(){ searchPlaces(q, seq); }, 350);
       }
       document.getElementById("citySearch").addEventListener("input", function(){ renderCityList(this.value); });
       document.getElementById("cityBackdrop").addEventListener("click", closeCityPicker);
