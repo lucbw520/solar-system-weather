@@ -9,7 +9,8 @@
 
 ## 结构
 
-- `index.html` — 单文件应用（纹理已内嵌，可直接浏览器打开，也可打包 exe/平板）
+- `index.html` — 应用代码（约150KB，纹理在 assets/tex/ 本地文件按需懒加载）
+- `assets/tex/` — 高清纹理（主要天体4096、卫星2048）
 - `android/` — 安卓 WebView 封装工程（AndroidManifest、MainActivity、图标、assets/index.html）
 
 ## 版权
